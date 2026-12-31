@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><title>Серость ИИ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#f6f7f8;--fg:#222;--box:#fff;--bar:#0a8a6a}
+[data-t=dark]{--bg:#101314;--fg:#e8eaea;--box:#1e2325;--bar:#178064;color-scheme:dark}
+[data-t=pink]{--bg:#fff0f5;--fg:#4a2b38;--box:#fff;--bar:#c2185b}
+[data-t=blue]{--bg:#0d1b2a;--fg:#e0e9f5;--box:#1b2f47;--bar:#1565c0;color-scheme:dark}
+*{box-sizing:border-box}html,body{height:100%;margin:0;overflow:hidden}
+body{display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font:16px Roboto,system-ui,sans-serif}
+button,select{font:inherit;border:0;border-radius:12px;background:var(--box);color:var(--fg);padding:10px 12px}
+header{background:var(--bar);color:#fff;display:flex;align-items:center;padding:10px;gap:8px}
+header b{flex:1;font-size:19px}header button{background:none;color:#fff;font-size:22px;padding:4px 10px}
+#chat{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
+.m{background:var(--box);padding:12px 14px;border-radius:18px 18px 18px 4px;max-width:88%;align-self:flex-start;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 1px 3px #0002}
+.me{align-self:flex-end;background:var(--bar);color:#fff;border-radius:18px 18px 4px 18px}
+.m img{display:block;width:100%;border-radius:12px;margin:8px 0}.m small{display:flex;gap:14px;margin-top:8px;opacity:.7}.m small a{color:inherit;text-decoration:underline;cursor:pointer}
+pre{overflow:auto;max-height:240px;font-size:12px;background:#0001;padding:8px;border-radius:8px}
+.hello{margin:auto;text-align:center}.hello button{display:block;margin:8px auto;box-shadow:0 1px 3px #0002}
+footer{display:flex;gap:8px;padding:10px}
+input[type=text]{flex:1;min-width:0;font:inherit;border:0;border-radius:24px;padding:12px 16px;background:var(--box);color:var(--fg);outline:2px solid transparent}input[type=text]:focus{outline-color:var(--bar)}
+#send{background:var(--bar);color:#fff;border-radius:50%;width:46px}
+aside{position:fixed;top:0;bottom:0;left:0;width:82%;max-width:320px;background:var(--bg);box-shadow:0 0 30px #0008;transform:translateX(-110%);transition:.25s;display:flex;flex-direction:column;gap:8px;padding:14px;overflow-y:auto;z-index:2}
+aside.open{transform:none}.row{display:flex;gap:6px}.row button:first-child{flex:1;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.row .on{outline:2px solid var(--bar)}
+dialog{border:0;border-radius:18px;width:88%;max-width:360px;background:var(--bg);color:var(--fg)}
+label{display:flex;justify-content:space-between;align-items:center;padding:12px 0}input[type=checkbox]{width:24px;height:24px;accent-color:var(--bar)}
+</style></head><body>
+<header><button id="menu" aria-label="Чаты">☰</button><b>Серость ИИ</b><button id="new" aria-label="Новый чат">＋</button><button id="cfg" aria-label="Настройки">⚙</button></header>
+<div id="chat"></div>
+<footer><input type="text" id="q" maxlength="1500" placeholder="Сообщение серости..."><button id="send">➤</button></footer>
+<aside id="side"><button id="new2">＋ Новый чат</button><div id="list"></div></aside>
+<dialog id="set"><h3>Настройки</h3>
+<label>Тема<select id="theme"><option value="light">Светлая</option><option value="dark">Тёмная</option><option value="pink">Розовая</option><option value="blue">Синяя</option></select></label>
+<label>Генерация фото<input type="checkbox" id="pic"></label>
+<label>Генератор<select id="gen"><option value="puter">Puter FLUX</option><option value="horde">AI Horde</option><option value="poll">Pollinations</option></select></label>
+<p id="left"></p><form method="dialog"><button>Готово</button></form></dialog>
+<script>
+const $=id=>document.getElementById(id),sleep=ms=>new Promise(r=>setTimeout(r,ms)),LIMIT=10;
+const load_=(k,v)=>{try{return JSON.parse(localStorage.getItem('s_'+k))??v}catch(e){return v}},save=(k,v)=>{try{localStorage.setItem('s_'+k,JSON.stringify(v))}catch(e){}};
+let chats=load_('chats',[]),cur,busy=false,cfg=load_('cfg',{theme:'light',pic:false}),use=load_('use',{d:'',n:0});
+const today=new Date().toDateString();if(use.d!==today)use={d:today,n:0};
+function el(tag,text,parent,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;parent&&parent.append(e);return e}
+function apply(){document.documentElement.dataset.t=cfg.theme;$('theme').value=cfg.theme;$('pic').checked=cfg.pic;$('gen').value=cfg.gen||'puter';$('left').textContent=`Фото на сегодня: ${LIMIT-use.n} из ${LIMIT}. Сообщения без лимита приложения.`;save('cfg',cfg)}
+$('theme').onchange=e=>{cfg.theme=e.target.value;apply()};$('pic').onchange=e=>{cfg.pic=e.target.checked;apply()};
+$('gen').onchange=e=>{cfg.gen=e.target.value;apply()};
+$('cfg').onclick=()=>{apply();$('set').showModal()};
+const side=o=>$('side').classList.toggle('open',o);
+$('menu').onclick=e=>{e.stopPropagation();side(true)};
+document.addEventListener('click',e=>{if(!e.composedPath().includes($('side')))side(false)});
+let x=0,y=0;addEventListener('touchstart',e=>{x=e.touches[0].clientX;y=e.touches[0].clientY},{passive:true});
+addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-x,dy=e.changedTouches[0].clientY-y;if(Math.abs(dx)<60||Math.abs(dx)<Math.abs(dy)*1.5)return;
+if(dx>0&&x<innerWidth/2&&!e.target.closest('pre'))side(true);else if(dx<0)side(false)},{passive:true});
+function list(){$('list').textContent='';chats.forEach(c=>{const r=el('div','',$('list'),'row');r.style.marginBottom='8px';
+el('button',c.name,r,c===cur?'on':'').onclick=()=>{if(busy)return;cur=c;draw();side(false)};
+el('button','✎',r).onclick=()=>{const i=el('input');i.type='text';i.value=c.name;r.replaceChildren(i);i.focus();i.onblur=()=>{c.name=i.value.trim()||c.name;save('chats',chats);list()};i.onkeydown=e=>{if(e.key==='Enter')i.blur()}};
+const del=el('button','🗑',r);del.onclick=e=>{e.stopPropagation();if(busy)return;if(del.textContent==='🗑'){del.textContent='Точно?';return}chats=chats.filter(z=>z!==c);if(cur===c)cur=chats[0];if(!cur)fresh();save('chats',chats);draw()}})}
+function fresh(){if(busy)return;cur=chats.find(c=>!c.msgs.length);if(!cur){cur={name:'Новый чат',msgs:[]};chats.unshift(cur)}draw();side(false)}
+$('new').onclick=$('new2').onclick=e=>{e.stopPropagation();fresh()};
+function draw(){const box=$('chat');box.textContent='';list();
+if(!cur.msgs.length){const h=el('div','',box,'hello');el('h2','Чат с Серостью',h);['Придумай шутку','Напиши калькулятор на html','Нарисуй толстого британского кота на дереве'].forEach(s=>el('button',s,h).onclick=()=>{$('q').value=s;send()})}
+cur.msgs.forEach((m,i)=>show(m,i));box.scrollTop=box.scrollHeight}
+async function copy(t,a){try{await navigator.clipboard.writeText(t);a.textContent='Скопировано'}catch(e){a.textContent='Не вышло, выдели пальцем'}}
+function show(m,i){const d=el('div','',$('chat'),'m'+(m.me?' me':''));
+if(m.img){el('div',m.text,d);const im=el('img','',d);im.src=m.img;im.alt=m.text;im.onerror=()=>im.replaceWith('Картинка больше не доступна.')}
+else m.text.split('```').forEach((p,n)=>{if(!(n%2)){d.append(p.trim());return}const code=p.replace(/^[\w+-]*\n/,'');el('pre',code,d);const a=el('a','Скопировать код',el('small','',d));a.onclick=()=>copy(code,a)});
+if(!m.me){const s=el('small','',d),c=el('a','Копировать',s);c.onclick=()=>copy(m.text,c);
+if(m.img){const o=el('a','Открыть',s);o.href=m.img;o.target='_blank';o.rel='noopener'}
+if(i===cur.msgs.length-1)el('a','Заново',s).onclick=()=>{if(busy)return;cur.msgs.pop();draw();answer()}}}
+async function get(url,opt,ms=45000){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);
+try{const r=await fetch(url,{...opt,signal:c.signal});if(!r.ok)throw new Error(r.status);return await r.text()}finally{clearTimeout(t)}}
+const ask=q=>get('https://text.pollinations.ai/'+encodeURIComponent(q));
+function load(src){return new Promise((ok,no)=>{const i=new Image(),t=setTimeout(()=>{i.src='';no(new Error('time'))},60000);
+i.onload=()=>{clearTimeout(t);ok(i)};i.onerror=()=>{clearTimeout(t);no(new Error('img'))};i.src=src})}
+// запасной сервис: AI Horde, анонимный доступ, бывает очередь
+async function horde(prompt,d){const api='https://aihorde.net/api/v2/generate/';
+const {id}=JSON.parse(await get(api+'async',{method:'POST',headers:{'Content-Type':'application/json',apikey:'0000000000'},
+body:JSON.stringify({prompt,params:{width:512,height:512,steps:28,n:1},nsfw:false,censor_nsfw:true,r2:true})}));
+for(let n=0;n<60;n++){await sleep(5000);const s=JSON.parse(await get(api+'check/'+id));
+if(s.faulted||s.is_possible===false)break;
+if(s.done){const g=JSON.parse(await get(api+'status/'+id)).generations[0];return load(g.img)}
+d.textContent=`Жду в очереди запасного сервиса, примерно ${s.wait_time||'?'} сек...`}
+throw new Error('horde')}
+async function photo(what,d){let en=what;
+if(/[а-яё]/i.test(what)){try{const r=(await ask('Translate to English, reply with the translation only: '+what)).trim();if(r&&r.length<600)en=r}catch(e){}}
+try{return await load('https://image.pollinations.ai/prompt/'+encodeURIComponent(en+', highly detailed, sharp focus, natural light, high quality')+'?width=1024&height=1024&model=flux&nologo=true&safe=true&seed='+Math.floor(Math.random()*1e6))}
+catch(e){d.textContent='Первый сервис не ответил, пробую запасной...';return horde(en,d)}}
+let puterP;
+function loadPuter(){return puterP||=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://js.puter.com/v2/';s.onload=()=>ok(window.puter);s.onerror=()=>{puterP=null;s.remove();no(new Error('puter'))};document.head.append(s)})}
+async function puterText(q){const p=await loadPuter(),r=await p.ai.chat(q),c=r?.message?.content;return String(Array.isArray(c)?c.map(z=>z.text||'').join(''):c||r)}
+function shrink(img){try{const c=document.createElement('canvas'),k=Math.min(1,640/img.naturalWidth);c.width=img.naturalWidth*k;c.height=img.naturalHeight*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.85)}catch(e){return img.src}}
+async function generate(what,d){const g=cfg.gen||'puter';if(g==='poll')return (await photo(what,d)).src;
+let en=what;if(/[а-яё]/i.test(what)){try{en=(await puterText('Translate to English. Reply with the translation only: '+what)).trim()||what}catch(e){}}
+if(g==='horde')return (await horde(en+', photorealistic, highly detailed',d)).src;
+const p=await loadPuter(),img=await p.ai.txt2img(en,{model:'black-forest-labs/flux-schnell'});await img.decode().catch(()=>{});return shrink(img)}
+async function answer(){const chat=cur,t=chat.msgs.at(-1).text;busy=true;$('send').disabled=true;
+const d=el('div','Думает...',$('chat'),'m');d.scrollIntoView();
+const want=/^(сгенерируй|нарисуй)(?![а-яё])/i.test(t)&&!/код|текст|html/i.test(t)||/^(сгенерируй|сделай|создай)\s+(мне\s+)?(фото|картинк|изображени)/i.test(t);
+let m,ok=true;
+try{if(want){
+if(!cfg.pic)m={text:'Генерация фото выключена. Открой ⚙ и поставь галочку.'};
+else if(use.n>=LIMIT)m={text:'Лимит фото на сегодня закончился. Приходи завтра!'};
+else{d.textContent='Создаю с помощью SerostCreator...';const what=t.replace(/^\S+\s+(мне\s+)?((фото|картинку|изображение)\s+)?/i,'');const src=await generate(what,d);m={text:'Вот фото: '+what,img:src};use.n++;save('use',use)}}
+else{const h=chat.msgs.slice(-7,-1).map(z=>(z.me?'Пользователь: ':'Серость: ')+z.text.slice(0,500)).join('\n');
+const q=('Ты чат-бот Серость ИИ, отвечай по-русски коротко. Отвечай обычным текстом. Код пиши только если прямо просят, в блоках ```.\n'+h).slice(-2000)+'\nПользователь: '+t+'\nСерость:';let out;try{out=await ask(q)}catch(e){out=await puterText(q)}if(!out.trim())throw 0;m={text:out}}}
+catch(e){ok=false;d.textContent=!navigator.onLine?'Нет интернета. ':location.protocol.startsWith('http')?'Сервис не ответил: '+(e?.message||e?.error?.message||'неизвестная ошибка')+' ':'Сервис не ответил. Из скачанного файла вход не работает, открой сайт через GitHub Pages. ';el('button','Повторить',d).onclick=()=>{d.remove();if(!busy&&cur===chat)answer()}}
+busy=false;$('send').disabled=false;
+if(ok){chat.msgs.push(m);save('chats',chats);draw()}}
+function send(){const t=$('q').value.trim();if(!t||busy)return;$('q').value='';
+if(!cur.msgs.length)cur.name=t.slice(0,28);cur.msgs.push({me:true,text:t});save('chats',chats);draw();answer()}
+$('send').onclick=send;$('q').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)send()};
+apply();cur=chats[0];if(cur)draw();else fresh();
+</script></body></html>
