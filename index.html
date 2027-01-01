@@ -32,7 +32,8 @@ label{display:flex;justify-content:space-between;align-items:center;padding:12px
 <dialog id="set"><h3>Настройки</h3>
 <label>Тема<select id="theme"><option value="light">Светлая</option><option value="dark">Тёмная</option><option value="pink">Розовая</option><option value="blue">Синяя</option></select></label>
 <label>Генерация фото<input type="checkbox" id="pic"></label>
-<label>Генератор<select id="gen"><option value="puter">Puter FLUX</option><option value="horde">AI Horde</option><option value="poll">Pollinations</option></select></label>
+<label>Генератор<select id="gen"><option value="draw">Рисовальщик</option><option value="net">Нейросеть</option></select></label>
+<label>Стиль<select id="style"><option value="">Обычный</option><option value="neon">Неон</option><option value="cyber">Киберпанк</option><option value="pixel">Пиксели</option><option value="sketch">Скетч</option><option value="bw">Чёрно-белый</option><option value="retro">Ретро</option></select></label>
 <p id="left"></p><form method="dialog"><button>Готово</button></form></dialog>
 <script>
 const $=id=>document.getElementById(id),sleep=ms=>new Promise(r=>setTimeout(r,ms)),LIMIT=10;
@@ -40,9 +41,10 @@ const load_=(k,v)=>{try{return JSON.parse(localStorage.getItem('s_'+k))??v}catch
 let chats=load_('chats',[]),cur,busy=false,cfg=load_('cfg',{theme:'light',pic:false}),use=load_('use',{d:'',n:0});
 const today=new Date().toDateString();if(use.d!==today)use={d:today,n:0};
 function el(tag,text,parent,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;parent&&parent.append(e);return e}
-function apply(){document.documentElement.dataset.t=cfg.theme;$('theme').value=cfg.theme;$('pic').checked=cfg.pic;$('gen').value=cfg.gen||'puter';$('left').textContent=`Фото на сегодня: ${LIMIT-use.n} из ${LIMIT}. Сообщения без лимита приложения.`;save('cfg',cfg)}
+function apply(){document.documentElement.dataset.t=cfg.theme;$('theme').value=cfg.theme;$('pic').checked=cfg.pic;$('style').value=cfg.style||'';$('gen').value=cfg.gen==='net'?'net':'draw';$('left').textContent=`Фото на сегодня: ${LIMIT-use.n} из ${LIMIT}. Сообщения без лимита приложения.`;save('cfg',cfg)}
 $('theme').onchange=e=>{cfg.theme=e.target.value;apply()};$('pic').onchange=e=>{cfg.pic=e.target.checked;apply()};
 $('gen').onchange=e=>{cfg.gen=e.target.value;apply()};
+$('style').onchange=e=>{cfg.style=e.target.value;apply()};
 $('cfg').onclick=()=>{apply();$('set').showModal()};
 const side=o=>$('side').classList.toggle('open',o);
 $('menu').onclick=e=>{e.stopPropagation();side(true)};
@@ -84,25 +86,82 @@ async function photo(what,d){let en=what;
 if(/[а-яё]/i.test(what)){try{const r=(await ask('Translate to English, reply with the translation only: '+what)).trim();if(r&&r.length<600)en=r}catch(e){}}
 try{return await load('https://image.pollinations.ai/prompt/'+encodeURIComponent(en+', highly detailed, sharp focus, natural light, high quality')+'?width=1024&height=1024&model=flux&nologo=true&safe=true&seed='+Math.floor(Math.random()*1e6))}
 catch(e){d.textContent='Первый сервис не ответил, пробую запасной...';return horde(en,d)}}
-let puterP;
-function loadPuter(){return puterP||=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://js.puter.com/v2/';s.onload=()=>ok(window.puter);s.onerror=()=>{puterP=null;s.remove();no(new Error('puter'))};document.head.append(s)})}
-async function puterText(q){const p=await loadPuter(),r=await p.ai.chat(q),c=r?.message?.content;return String(Array.isArray(c)?c.map(z=>z.text||'').join(''):c||r)}
+async function hordeText(prompt,d){const api='https://aihorde.net/api/v2/generate/text/';
+const {id}=JSON.parse(await get(api+'async',{method:'POST',headers:{'Content-Type':'application/json',apikey:'0000000000'},body:JSON.stringify({prompt,params:{max_length:300,max_context_length:2048,temperature:0.7,stop_sequence:['\nПользователь:']}})}));
+for(let n=0;n<60;n++){await sleep(3000);const s=JSON.parse(await get(api+'status/'+id));
+if(s.faulted||s.is_possible===false)break;
+if(s.done)return s.generations[0].text.split('\nПользователь:')[0].trim();
+d.textContent=`Думает... в очереди примерно ${s.wait_time||'?'} сек.`}
+throw new Error('AI Horde не ответил')}
+async function toEnglish(t){if(!/[а-яё]/i.test(t))return t;try{const r=JSON.parse(await get('https://api.mymemory.translated.net/get?langpair=ru|en&q='+encodeURIComponent(t.slice(0,400))));return r.responseData.translatedText||t}catch(e){return t}}
 function shrink(img){try{const c=document.createElement('canvas'),k=Math.min(1,640/img.naturalWidth);c.width=img.naturalWidth*k;c.height=img.naturalHeight*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.85)}catch(e){return img.src}}
-async function generate(what,d){const g=cfg.gen||'puter';if(g==='poll')return (await photo(what,d)).src;
-let en=what;if(/[а-яё]/i.test(what)){try{en=(await puterText('Translate to English. Reply with the translation only: '+what)).trim()||what}catch(e){}}
-if(g==='horde')return (await horde(en+', photorealistic, highly detailed',d)).src;
-const p=await loadPuter(),img=await p.ai.txt2img(en,{model:'black-forest-labs/flux-schnell'});await img.decode().catch(()=>{});return shrink(img)}
-async function answer(){const chat=cur,t=chat.msgs.at(-1).text;busy=true;$('send').disabled=true;
+async function generate(what,d){return (await photo(await toEnglish(what),d)).src}
+function paint(text){const t=text.toLowerCase().replace(/ё/g,'е'),c=document.createElement('canvas');c.width=c.height=640;const g=c.getContext('2d');
+const has=r=>r.test(t),rnd=(a,b)=>a+Math.random()*(b-a);
+const fill=(col,f)=>{g.fillStyle=col;g.beginPath();f();g.fill()};
+const oval=(x,y,rx,ry,col)=>fill(col,()=>g.ellipse(x,y,rx,ry,0,0,7));
+const poly=(col,...p)=>fill(col,()=>p.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y)));
+const rect=(x,y,w,h,col)=>{g.fillStyle=col;g.fillRect(x,y,w,h)};
+const style=has(/кибер|cyber/)?'cyber':has(/неон|neon/)?'neon':has(/пиксел|pixel|8.?бит/)?'pixel':has(/скетч|карандаш|набросок/)?'sketch':has(/черно.?бел|(^|[^а-я])ч\/б/)?'bw':has(/ретро|старин|сепи/)?'retro':cfg.style||'';
+const night=style==='cyber'||has(/ноч|луна|луну|звезд|космос/);
+rect(0,0,640,640,night?'#14213d':has(/закат/)?'#f4a261':'#a8dcf5');
+if(night){for(let i=0;i<90;i++)oval(rnd(0,640),rnd(0,400),2,2,'#fff');oval(530,100,48,48,'#f5f0c8')}else{oval(530,100,55,55,'#ffd43b');[[110,110],[320,70]].forEach(([x,y])=>{oval(x,y,60,28,'#fff');oval(x+35,y-15,40,28,'#fff')})}
+if(has(/гор/)){poly('#7d8597',[0,470],[180,190],[360,470]);poly('#5c677d',[220,470],[440,150],[660,470]);poly('#fff',[397,212],[440,150],[483,212])}
+if(has(/мор|океан|пляж|рек|озер/)){rect(0,420,640,220,'#2a7fba');for(let i=0;i<30;i++)rect(rnd(0,600),rnd(440,620),40,3,'#8ecae6');if(has(/пляж/))poly('#eccf8e',[0,540],[640,590],[640,640],[0,640])}
+else rect(0,470,640,170,night?'#27472f':has(/зим|снег/)?'#eef6fb':'#7bc257');
+if(style==='cyber'||has(/город|небоскреб|многоэтаж|улиц/))for(let x=0;x<640;x+=80){const y=rnd(170,380);rect(x,y,70,475-y,'#3d405b');for(let i=x+10;i<x+60;i+=20)for(let j=y+12;j<450;j+=28)rect(i,j,9,13,Math.random()<.5?'#ffd166':'#22223b')}
+if(has(/дорог|шоссе|трасс|улиц|тропин/)){poly('#55585e',[255,470],[385,470],[600,640],[40,640]);for(let y=480,s=8;y<640;y+=s*3,s+=5)rect(320-s/4,y,s/2,s*1.6,'#fff')}
+if(has(/забор/))for(let x=0;x<640;x+=45){rect(x,475,18,75,'#a47148');rect(x,495,45,10,'#a47148')}
+if(has(/мост/)){rect(0,430,640,24,'#8d5a3b');for(let x=60;x<640;x+=170)rect(x,450,26,90,'#6f4518')}
+if(has(/фонар/)){rect(565,300,10,230,'#333');oval(570,295,24,24,'#fff3b0')}
+if(has(/дом|изб/)){rect(40,340,190,160,'#e9c46a');poly('#b23a48',[20,345],[135,240],[250,345]);rect(70,380,50,50,'#8ecae6');rect(150,400,50,100,'#6d4c41')}
+const tree=has(/дерев|(^|[^а-я])лес|елк|елоч|берез|дуб/);
+if(tree){rect(400,240,60,290,'#7f5539');rect(180,390,260,30,'#7f5539');[[430,190,120],[340,240,80],[530,260,90]].forEach(([x,y,r])=>oval(x,y,r,r*.8,'#3a7d44'))}
+const color=has(/рыж/)?'#e8862e':has(/черн/)?'#33333a':has(/бел(ый|ая|ого|ой|ую)/)?'#f4f4f4':'#8d96a0';
+const pet=has(/(^|[^а-я])(кот|кош)|\bcat\b/)?'cat':has(/собак|пес|пса|щен|\bdog\b/)?'dog':'';
+if(pet){const x=tree?270:320,y=tree?310:450,w=has(/толст|жирн|пухл|fat/)?115:80;
+oval(x+w,y+30,60,20,color);oval(x,y,w,80,color);
+if(pet==='cat'){poly(color,[x-70,y-110],[x-62,y-185],[x-15,y-140]);poly(color,[x+70,y-110],[x+62,y-185],[x+15,y-140])}
+oval(x,y-95,75,65,color);
+if(pet==='dog'){oval(x-70,y-90,22,55,'#6d4c41');oval(x+70,y-90,22,55,'#6d4c41')}
+[-28,28].forEach(d=>{oval(x+d,y-105,14,14,'#f2b705');oval(x+d,y-105,pet==='cat'?4:9,11,'#111')});
+oval(x,y-75,10,7,'#d6657a');g.strokeStyle='#222';g.lineWidth=3;g.beginPath();g.arc(x-11,y-68,11,0,3);g.arc(x+11,y-68,11,.1,3.1);g.stroke();
+[-35,35].forEach(d=>oval(x+d,y+68,26,17,color))}
+const gran=has(/бабу|дед|человек|мальчик|девочк|люд/);
+if(gran){const x=pet||tree?110:320,old=has(/бабу|дед/);poly(has(/дед|мальчик/)?'#457b9d':'#9d4edd',[x-70,580],[x-35,420],[x+35,420],[x+70,580]);
+oval(x,375,48,52,'#f1c7a5');oval(x,335,52,24,old?'#d9d9d9':'#6d4c41');if(old){oval(x,308,22,20,'#d9d9d9');g.strokeStyle='#333';g.lineWidth=3;g.beginPath();g.arc(x-18,372,13,0,7);g.arc(x+18,372,13,0,7);g.stroke()}
+else{oval(x-18,372,5,6,'#222');oval(x+18,372,5,6,'#222')}g.strokeStyle='#a33';g.lineWidth=4;g.beginPath();g.arc(x,390,18,.3,2.8);g.stroke()}
+if(has(/машин|авто|тачк/)){rect(360,500,230,60,'#d62828');poly('#d62828',[400,500],[440,450],[520,450],[555,500]);poly('#8ecae6',[420,495],[448,462],[512,462],[535,495]);[410,540].forEach(x=>{oval(x,565,30,30,'#222');oval(x,565,12,12,'#aaa')})}
+if(has(/цвет|роз|ромаш/))for(let i=0;i<14;i++){const x=rnd(20,620),y=rnd(530,620);rect(x-2,y,4,20,'#2d6a4f');for(let a=0;a<6;a++)oval(x+Math.cos(a)*10,y+Math.sin(a)*10,7,7,has(/роз/)?'#e63946':'#fff');oval(x,y,6,6,'#ffd43b')}
+const extra='мыш:🐭,хомяк:🐹,заяц|зайц|зайч|кролик:🐰,медвед|мишк:🐻,лис[аыуе]|лисиц|лисич:🦊,волк:🐺,тигр:🐯,льв|лев:🦁,коров:🐮,свин:🐷,лошад|кон[ьяи]:🐴,овц|овеч|баран:🐑,школ:🏫,больниц:🏥,магазин:🏪,церк|храм:⛪,палатк:⛺,фонтан:⛲,вулкан:🌋,остров:🏝️,пустын:🏜️,светофор:🚦,такси:🚕,скорая|скорую:🚑,пожарн:🚒,полиц:🚓,часы:⏰,ключ:🔑,лампочк:💡,зонт:☂️,шляп:🎩,очк[иов]:👓,кроссов:👟,листь|листик:🍁,тюльпан:🌷,подсолн:🌻,черв:🪱,улитк:🐌,муравь|муравей:🐜,коз[аыуё]|козел|козл:🐐,слон:🐘,жираф:🦒,обезьян:🐵,панд:🐼,еж:🦔,белк|белоч:🐿️,лягуш:🐸,черепах:🐢,зме:🐍,крокодил:🐊,динозавр:🦖,дракон:🐉,единорог:🦄,рыб:🐟,акул:🦈,кит(?!а[йя]):🐳,дельфин:🐬,осьмино:🐙,краб:🦀,птиц|птич:🐦,сов[аыуе]|совен:🦉,утк|уточ:🦆,пингвин:🐧,куриц|куроч:🐔,попуга:🦜,бабоч:🦋,пчел:🐝,паук:🕷️,гриб:🍄,яблок|яблоч:🍎,банан:🍌,арбуз:🍉,клубни:🍓,морков:🥕,пицц:🍕,бургер:🍔,торт:🎂,морожен:🍦,конфет:🍬,чай|кофе|чашк:☕,мяч|футбол:⚽,шарик|воздушн:🎈,подар:🎁,гитар:🎸,книг|книж:📚,телефон:📱,компьютер|ноутбук:💻,ракет:🚀,самолет:✈️,вертолет:🚁,корабл|лодк:⛵,поезд:🚂,автобус:🚌,велосипед:🚲,мотоцикл:🏍️,трактор:🚜,танк:🛡️,робот:🤖,инопланет|пришелец:👽,привидени|призрак:👻,снеговик:⛄,кактус:🌵,пальм:🌴,радуг:🌈,дожд:🌧️,молни|гроза|грозу:⚡,костер|огонь|огня:🔥,сердц|сердеч:❤️,корон:👑,меч:⚔️,деньг|денег|монет:💰,замок|замк:🏰,клоун:🤡'.split(',').map(s=>s.split(':')).filter(([k])=>has(new RegExp('(^|[^а-я])('+k+')'))).map(s=>s[1]).slice(0,12);
+g.textAlign='center';g.textBaseline='middle';g.font=(extra.length<3?130:90)+'px sans-serif';g.fillStyle='#000';
+extra.forEach((e,i)=>g.fillText(e,100+(i%4)*145,(extra.length<3&&!pet&&!gran?440:565)-Math.floor(i/4)*110));
+const known=has(/город|небоскреб|многоэтаж|улиц|дорог|шоссе|трасс|тропин|забор|мост|фонар|неон|кибер/)||extra.length||pet||tree||gran||night||has(/дом|изб|гор|мор|океан|пляж|рек|озер|машин|авто|тачк|цвет|роз|ромаш|закат|зим|снег|солн/);
+if(!known)return null;stylize(c,style);return c.toDataURL('image/jpeg',.9)}
+function stylize(c,s){if(!s)return;const g=c.getContext('2d'),W=640;
+if(s==='pixel'){const t=document.createElement('canvas');t.width=t.height=80;t.getContext('2d').drawImage(c,0,0,80,80);g.imageSmoothingEnabled=false;g.drawImage(t,0,0,W,W);return}
+const im=g.getImageData(0,0,W,W),d=im.data,L=new Float32Array(W*W);
+for(let i=0;i<W*W;i++)L[i]=.3*d[i*4]+.59*d[i*4+1]+.11*d[i*4+2];
+for(let y=0;y<W;y++)for(let x=0;x<W;x++){const i=y*W+x,l=L[i],e=Math.min(255,(Math.abs(l-L[x<W-2?i+2:i])+Math.abs(l-L[y<W-2?i+2*W:i]))*4);let r,gr,b;
+if(s==='bw')r=gr=b=l;else if(s==='retro'){r=l*1.1+20;gr=l*.9+10;b=l*.65}else if(s==='sketch')r=gr=b=250-e;
+else{const k=e/255,m=x/W;r=k*(255-200*m);gr=k*(40+215*m);b=k*255;if(s==='cyber'){r+=l*.35;gr+=l*.08;b+=l*.55+25}else{r+=d[i*4]*.15;gr+=d[i*4+1]*.15;b+=d[i*4+2]*.15}}
+d[i*4]=r;d[i*4+1]=gr;d[i*4+2]=b}
+g.putImageData(im,0,0);if(s==='neon'||s==='cyber'){g.globalCompositeOperation='lighter';g.filter='blur(6px)';g.drawImage(c,0,0);g.filter='none';g.globalCompositeOperation='source-over'}}
+async function answer(){const chat=cur;let t=chat.msgs.at(-1).text;
+const prev=[...chat.msgs].reverse().find(z=>z.img&&!z.me),add=t.match(/^(?:а\s+|теперь\s+)?(?:добавь|добавить|дорисуй|еще|ещё)\s+(.+)/i);
+if(add&&cfg.gen!=='net')t='нарисуй '+(prev?(prev.p||prev.text.replace(/^Вот [^:]*:\s*/,''))+' ':'')+add[1];
+busy=true;$('send').disabled=true;
 const d=el('div','Думает...',$('chat'),'m');d.scrollIntoView();
 const want=/^(сгенерируй|нарисуй)(?![а-яё])/i.test(t)&&!/код|текст|html/i.test(t)||/^(сгенерируй|сделай|создай)\s+(мне\s+)?(фото|картинк|изображени)/i.test(t);
 let m,ok=true;
 try{if(want){
 if(!cfg.pic)m={text:'Генерация фото выключена. Открой ⚙ и поставь галочку.'};
+else if(cfg.gen!=='net'){const what=t.replace(/^\S+\s+(мне\s+)?((фото|картинку|изображение)\s+)?/i,''),src=paint(what);m=src?{text:'Вот рисунок: '+what,img:src,p:what}:{text:'Это я рисовать не умею. Например: кот, собака, человек, бабуля, дед, дерево, дом, горы, море, пляж, машина, цветы, ночь, закат, зима.'}}
 else if(use.n>=LIMIT)m={text:'Лимит фото на сегодня закончился. Приходи завтра!'};
 else{d.textContent='Создаю с помощью SerostCreator...';const what=t.replace(/^\S+\s+(мне\s+)?((фото|картинку|изображение)\s+)?/i,'');const src=await generate(what,d);m={text:'Вот фото: '+what,img:src};use.n++;save('use',use)}}
 else{const h=chat.msgs.slice(-7,-1).map(z=>(z.me?'Пользователь: ':'Серость: ')+z.text.slice(0,500)).join('\n');
-const q=('Ты чат-бот Серость ИИ, отвечай по-русски коротко. Отвечай обычным текстом. Код пиши только если прямо просят, в блоках ```.\n'+h).slice(-2000)+'\nПользователь: '+t+'\nСерость:';let out;try{out=await ask(q)}catch(e){out=await puterText(q)}if(!out.trim())throw 0;m={text:out}}}
-catch(e){ok=false;d.textContent=!navigator.onLine?'Нет интернета. ':location.protocol.startsWith('http')?'Сервис не ответил: '+(e?.message||e?.error?.message||'неизвестная ошибка')+' ':'Сервис не ответил. Из скачанного файла вход не работает, открой сайт через GitHub Pages. ';el('button','Повторить',d).onclick=()=>{d.remove();if(!busy&&cur===chat)answer()}}
+const q=('Ты чат-бот Серость ИИ, отвечай по-русски коротко. Отвечай обычным текстом. Код пиши только если прямо просят, в блоках ```.\n'+h).slice(-2000)+'\nПользователь: '+t+'\nСерость:';let out;try{out=await ask(q)}catch(e){out=await hordeText(q,d)}if(!out.trim())throw 0;m={text:out}}}
+catch(e){ok=false;d.textContent=!navigator.onLine?'Нет интернета. ':location.protocol.startsWith('http')?'Сервис не ответил: '+(e?.message||e?.error?.message||'неизвестная ошибка')+' ':'Сервис не ответил, нажми «Повторить». ';el('button','Повторить',d).onclick=()=>{d.remove();if(!busy&&cur===chat)answer()}}
 busy=false;$('send').disabled=false;
 if(ok){chat.msgs.push(m);save('chats',chats);draw()}}
 function send(){const t=$('q').value.trim();if(!t||busy)return;$('q').value='';
