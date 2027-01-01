@@ -1,4 +1,4 @@
-name: Release
+name: APK
 
 on:
   push:
@@ -10,14 +10,85 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  apk:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Create release
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Create Android project
+        run: |
+          P=android/app/src/main
+          mkdir -p $P/assets $P/java/app/serost
+          cp index.html $P/assets/
+          cat > android/settings.gradle <<'END'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          END
+          cat > android/app/build.gradle <<'END'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+              namespace 'app.serost'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'app.serost'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+                  versionName '1.0'
+              }
+          }
+          END
+          cat > $P/AndroidManifest.xml <<'END'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <application android:label="Серость ИИ" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true"
+                      android:windowSoftInputMode="adjustResize"
+                      android:configChanges="orientation|screenSize|keyboardHidden">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          END
+          cat > $P/java/app/serost/MainActivity.java <<'END'
+          package app.serost;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebView;
+
+          public class MainActivity extends Activity {
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  WebView web = new WebView(this);
+                  web.getSettings().setJavaScriptEnabled(true);
+                  web.getSettings().setDomStorageEnabled(true);
+                  web.setWebChromeClient(new WebChromeClient());
+                  setContentView(web);
+                  web.loadUrl("file:///android_asset/index.html");
+              }
+          }
+          END
+      - name: Build APK
+        run: |
+          cd android
+          gradle assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../serost.apk
+      - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.0.${{ github.run_number }}" index.html \
+          gh release create "v1.0.${{ github.run_number }}" serost.apk \
             --title "Серость ИИ v1.0.${{ github.run_number }}" \
-            --notes "Скачай index.html и открой в Chrome." 
+            --notes "Скачай serost.apk и установи." 
